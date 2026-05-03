@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Foodie User App Download</title>
+    <link rel="icon" type="image/jpeg" href="assets/foodie-title.jpg" />
+    <link rel="apple-touch-icon" href="assets/foodie-title.jpg" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#/">
+        <img class="brand-mark" src="assets/foodie-title.jpg" alt="Foodie logo" />
+        <span>
+          <strong id="brandName">Foodie</strong>
+          <small>User app downloads</small>
+        </span>
+      </a>
+      <nav class="top-actions" aria-label="Primary">
+        <a href="#/" class="nav-link">Apps</a>
+        <a href="#latest" class="nav-link">Latest</a>
+        <a href="#about" class="nav-link">About</a>
+        <a href="#contact" class="nav-link">Contact</a>
+      </nav>
+    </header>
+
+    <main>
+      <section id="introPanel" class="intro-panel">
+        <div>
+          <p class="eyebrow">Foodie user app</p>
+          <h1>Download every public version of the Foodie app.</h1>
+          <p>Find the latest Foodie user app, review older versions, read release notes, and contact support when you need help.</p>
+        </div>
+        <div class="title-image-panel" aria-hidden="true">
+          <img src="assets/foodie-title.jpg" alt="" />
+        </div>
+      </section>
+
+      <section id="toolbar" class="toolbar" aria-label="App filters">
+        <div class="search-wrap">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m21 21-4.3-4.3m1.3-5.2a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z" />
+          </svg>
+          <input id="searchInput" type="search" placeholder="Search apps, versions, platforms" autocomplete="off" />
+        </div>
+        <select id="platformFilter" aria-label="Filter by platform">
+          <option value="all">All platforms</option>
+        </select>
+        <select id="channelFilter" aria-label="Filter by channel">
+          <option value="all">All channels</option>
+        </select>
+      </section>
+
+      <section id="summaryStrip" class="summary-strip" aria-label="Release summary">
+        <div>
+          <span id="appCount">0</span>
+          <small>Apps</small>
+        </div>
+        <div>
+          <span id="buildCount">0</span>
+          <small>Builds</small>
+        </div>
+        <div>
+          <span id="latestCount">0</span>
+          <small>Latest</small>
+        </div>
+      </section>
+
+      <section id="appView" class="content-grid" aria-live="polite"></section>
+      <section id="detailView" class="detail-view" hidden aria-live="polite"></section>
+      <section id="pageView" class="page-view" hidden aria-live="polite"></section>
+    </main>
+
+    <template id="emptyTemplate">
+      <div class="empty-state">
+        <h2>No builds found</h2>
+        <p>Try a different search or filter. New builds appear here when they are added to the manifest.</p>
+      </div>
+    </template>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>
