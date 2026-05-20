@@ -1,10 +1,13 @@
 const SUPPORT_EMAIL = "gk991789@gmail.com";
 const FOUNDER_NAME = "Gavnish Kumar";
+const DEFAULT_MANIFEST_URL = "build.json";
+const CONTACT_ENDPOINT = "/api/contact";
 const MAX_IMAGE_COUNT = 4;
 const MAX_IMAGE_SIZE = 4 * 1024 * 1024;
 
 const state = {
   manifest: null,
+  runtimeConfig: {},
   search: "",
   platform: "all",
   channel: "all"
@@ -27,22 +30,57 @@ const nodes = {
   emptyTemplate: document.querySelector("#emptyTemplate")
 };
 
-const manifestUrl = new URLSearchParams(window.location.search).get("manifest") || "data/builds.json";
+const queryManifestUrl = new URLSearchParams(window.location.search).get("manifest");
 
 async function loadManifest() {
+  state.runtimeConfig = await loadRuntimeConfig();
+
+  const manifestUrl = queryManifestUrl || state.runtimeConfig.manifestUrl || DEFAULT_MANIFEST_URL;
   const response = await fetch(manifestUrl, { cache: "no-store" });
   if (!response.ok) {
-    throw new Error(`Unable to load manifest from ${manifestUrl}`);
+    throw new Error(`Unable to load release manifest from ${manifestUrl}`);
   }
+
   state.manifest = await response.json();
+  validateManifest(state.manifest);
   nodes.brandName.textContent = state.manifest.company?.name || "Foodie";
   hydrateFilters();
   render();
 }
 
+async function loadRuntimeConfig() {
+  try {
+    const response = await fetch("/api/config", { cache: "no-store" });
+    if (!response.ok) return {};
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) return {};
+    return await response.json();
+  } catch {
+    return {};
+  }
+}
+
+function validateManifest(manifest) {
+  if (!manifest || !Array.isArray(manifest.apps)) {
+    throw new Error("Release manifest must include an apps array.");
+  }
+}
+
+function companyValue(key, fallback = "") {
+  return state.runtimeConfig[key] || state.manifest?.company?.[key] || fallback;
+}
+
+function supportEmail() {
+  return companyValue("supportEmail", SUPPORT_EMAIL);
+}
+
+function founderName() {
+  return companyValue("founder", FOUNDER_NAME);
+}
+
 function allVersions() {
   return state.manifest.apps.flatMap((app) =>
-    app.versions.map((version) => ({
+    (app.versions || []).map((version) => ({
       ...version,
       appId: app.id,
       appName: app.name,
@@ -54,12 +92,15 @@ function allVersions() {
 }
 
 function latestVersions(app) {
-  return app.versions.filter((version) => version.status.toLowerCase() === "latest");
+  return (app.versions || []).filter((version) => String(version.status || "").toLowerCase() === "latest");
 }
 
 function hydrateFilters() {
   const platforms = new Set();
   const channels = new Set();
+
+  nodes.platformFilter.replaceChildren(new Option("All platforms", "all"));
+  nodes.channelFilter.replaceChildren(new Option("All channels", "all"));
 
   for (const version of allVersions()) {
     platforms.add(version.platform);
@@ -182,12 +223,14 @@ function renderAppList(latestOnly = false) {
 
 function createAppCard(app, latestOnly = false) {
   const latest = latestVersions(app);
+  const sortedVersions = [...(app.versions || [])].sort((a, b) => new Date(b.releasedAt) - new Date(a.releasedAt));
   const card = document.createElement("article");
   card.className = "app-card";
   card.style.setProperty("--accent", app.accent || "#0f766e");
 
   const latestLabel = latest.length ? `${latest.length} latest build${latest.length > 1 ? "s" : ""}` : "No latest build";
-  const primary = latest[0] || app.versions[0];
+  const primary = latest[0] || sortedVersions[0];
+  const platforms = app.platforms?.length ? app.platforms : [...new Set(sortedVersions.map((version) => version.platform))];
 
   card.innerHTML = `
     <header>
@@ -200,11 +243,28 @@ function createAppCard(app, latestOnly = false) {
       </div>
       <span class="pill latest">${escapeHtml(latestLabel)}</span>
     </header>
+    ${primary ? `
+      <div class="release-panel">
+        <div>
+          <span class="release-label">Current release</span>
+          <strong>${escapeHtml(primary.version)}</strong>
+        </div>
+        <div>
+          <span class="release-label">Build</span>
+          <strong>${escapeHtml(primary.build)}</strong>
+        </div>
+        <div>
+          <span class="release-label">Updated</span>
+          <strong>${formatDate(primary.releasedAt)}</strong>
+        </div>
+      </div>
+    ` : ""}
     <div class="pill-row">
-      ${app.platforms.map((platform) => `<span class="pill">${escapeHtml(platform)}</span>`).join("")}
-      <span class="pill">${app.versions.length} builds</span>
+      ${platforms.map((platform) => `<span class="pill">${escapeHtml(platform)}</span>`).join("")}
+      <span class="pill">${sortedVersions.length} build${sortedVersions.length === 1 ? "" : "s"}</span>
+      ${primary ? `<span class="pill">${escapeHtml(primary.channel)}</span>` : ""}
     </div>
-    <div class="meta">Newest: ${primary ? `${escapeHtml(primary.version)} for ${escapeHtml(primary.platform)}` : "Coming soon"}</div>
+    <div class="meta">Newest: ${primary ? `${escapeHtml(primary.version)} for ${escapeHtml(primary.platform)} - ${escapeHtml(primary.size)}` : "Coming soon"}</div>
     <div class="card-actions">
       <a class="button primary" href="#/${encodeURIComponent(app.id)}">${latestOnly ? "View app" : "View versions"}</a>
       ${primary ? `<a class="button" href="${escapeAttribute(primary.downloadUrl)}" target="_blank" rel="noopener">Download latest</a>` : ""}
@@ -319,6 +379,9 @@ function createVersionCard(version) {
 }
 
 function renderAbout() {
+  const email = supportEmail();
+  const founder = founderName();
+
   showStandalonePage();
   nodes.pageView.innerHTML = `
     <section class="about-hero">
@@ -328,8 +391,8 @@ function renderAbout() {
         <p>It combines the visual engagement of a modern social feed with the utility of a professional recipe book, all powered by a dish-aware AI Chef Assistant.</p>
         <div class="founder-card">
           <strong>Founder</strong>
-          <span>${FOUNDER_NAME}</span>
-          <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>
+          <span>${escapeHtml(founder)}</span>
+          <a href="mailto:${escapeAttribute(email)}">${escapeHtml(email)}</a>
         </div>
       </div>
       <div class="chef-panel">
@@ -387,43 +450,57 @@ function renderAbout() {
 }
 
 function renderContact() {
+  const email = supportEmail();
+  const founder = founderName();
+
   showStandalonePage();
   nodes.pageView.innerHTML = `
     <section class="contact-layout">
       <div class="contact-copy">
         <p class="eyebrow">Support</p>
-        <h1>Contact Foodie support</h1>
-        <p>Send app issues, download problems, build questions, or screenshots directly to ${SUPPORT_EMAIL}.</p>
-        <div class="support-box">
-          <strong>Founder</strong>
-          <span>${FOUNDER_NAME}</span>
-        </div>
-        <div class="support-box">
-          <strong>Support email</strong>
-          <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>
+        <h1>Get help with Foodie builds, downloads, and app issues.</h1>
+        <p>Send the exact problem, your email, and optional screenshots. If hosted email is not configured, the form opens a ready-to-send email instead.</p>
+        <div class="support-grid">
+          <a class="support-box" href="mailto:${escapeAttribute(email)}">
+            <strong>Support email</strong>
+            <span>${escapeHtml(email)}</span>
+          </a>
+          <div class="support-box">
+            <strong>Founder</strong>
+            <span>${escapeHtml(founder)}</span>
+          </div>
+          <div class="support-box">
+            <strong>Response focus</strong>
+            <span>Downloads, builds, sign-in, and app crashes</span>
+          </div>
         </div>
       </div>
 
       <form id="contactForm" class="contact-form" enctype="multipart/form-data">
-        <label>
+        <div class="form-head">
+          <p class="eyebrow">Support request</p>
+          <h2>Tell us what happened</h2>
+        </div>
+        <label class="field">
           Your email
           <input name="email" type="email" placeholder="you@example.com" required />
         </label>
-        <label>
+        <label class="field">
           Issue title
           <input name="title" type="text" placeholder="Download link is not working" required maxlength="120" />
         </label>
-        <label>
+        <label class="field">
           Description
           <textarea name="description" placeholder="Tell us what happened, which version you used, and what you expected." required rows="7"></textarea>
         </label>
-        <label>
-          Images
+        <label class="field">
+          Screenshots
           <input id="imageInput" name="images" type="file" accept="image/*" multiple />
+          <span class="field-help">Up to ${MAX_IMAGE_COUNT} images, ${formatBytes(MAX_IMAGE_SIZE)} each.</span>
         </label>
         <div id="imagePreview" class="image-preview" aria-live="polite"></div>
         <p id="contactStatus" class="form-status" role="status"></p>
-        <button class="button primary" type="submit">Send support request</button>
+        <button class="button primary form-submit" type="submit">Send support request</button>
       </form>
     </section>
   `;
@@ -465,23 +542,24 @@ function wireContactForm() {
   input.addEventListener("change", () => {
     const result = validateImages([...input.files]);
     if (!result.ok) {
-      status.textContent = result.message;
+      showContactStatus(status, result.message, "error");
       input.value = "";
-      preview.replaceChildren();
+      clearImagePreview(preview);
       return;
     }
 
-    status.textContent = "";
+    showContactStatus(status, "");
+    clearImagePreview(preview);
     preview.replaceChildren(...[...input.files].map(createImagePreview));
   });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    status.textContent = "";
+    showContactStatus(status, "");
 
     const result = validateImages([...input.files]);
     if (!result.ok) {
-      status.textContent = result.message;
+      showContactStatus(status, result.message, "error");
       return;
     }
 
@@ -490,27 +568,78 @@ function wireContactForm() {
     button.textContent = "Sending...";
 
     try {
-      const response = await fetch("/api/contact", {
+      const response = await fetch(CONTACT_ENDPOINT, {
         method: "POST",
         body: new FormData(form)
       });
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
+        if (data.fallback) {
+          if (data.supportEmail) {
+            state.runtimeConfig.supportEmail = data.supportEmail;
+          }
+          renderMailFallback(status, form, data.error || "Hosted email is not configured yet.");
+          return;
+        }
         throw new Error(data.error || "Support request could not be sent.");
       }
 
       form.reset();
-      preview.replaceChildren();
-      status.textContent = "Support request sent successfully.";
+      clearImagePreview(preview);
+      showContactStatus(status, "Support request sent successfully.", "success");
       showToast("Support request sent");
     } catch (error) {
-      status.textContent = error.message;
+      renderMailFallback(status, form, error.message || "Support request could not be sent.");
     } finally {
       button.disabled = false;
       button.textContent = "Send support request";
     }
   });
+}
+
+function renderMailFallback(status, form, reason) {
+  const url = buildSupportMailto({
+    email: form.elements.email.value,
+    title: form.elements.title.value,
+    description: form.elements.description.value
+  });
+  status.className = "form-status warning";
+  status.replaceChildren();
+
+  const text = document.createElement("span");
+  text.textContent = `${reason} `;
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.textContent = "Open email instead";
+
+  status.append(text, link);
+}
+
+function buildSupportMailto({ email, title, description }) {
+  const subject = title ? `Foodie support: ${title}` : "Foodie support request";
+  const body = [
+    `From: ${email || "Not provided"}`,
+    "",
+    "Issue:",
+    title || "Not provided",
+    "",
+    "Description:",
+    description || "Not provided"
+  ].join("\n");
+
+  return `mailto:${encodeURIComponent(supportEmail())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function showContactStatus(status, message, type = "") {
+  status.className = `form-status${type ? ` ${type}` : ""}`;
+  status.textContent = message;
+}
+
+function clearImagePreview(preview) {
+  preview.querySelectorAll("img").forEach((image) => URL.revokeObjectURL(image.src));
+  preview.replaceChildren();
 }
 
 function validateImages(files) {
@@ -531,8 +660,14 @@ function validateImages(files) {
 }
 
 function createImagePreview(file) {
-  const item = document.createElement("span");
-  item.textContent = `${file.name} (${formatBytes(file.size)})`;
+  const item = document.createElement("figure");
+  const image = document.createElement("img");
+  const caption = document.createElement("figcaption");
+
+  image.src = URL.createObjectURL(file);
+  image.alt = "";
+  caption.textContent = `${file.name} (${formatBytes(file.size)})`;
+  item.append(image, caption);
   return item;
 }
 
@@ -593,8 +728,8 @@ loadManifest().catch((error) => {
   nodes.appView.hidden = false;
   nodes.appView.innerHTML = `
     <div class="empty-state">
-      <h2>Manifest could not be loaded</h2>
-      <p>${escapeHtml(error.message)}</p>
+      <h2>Build manifest could not be loaded</h2>
+      <p>${escapeHtml(error.message)} Check that build.json exists or set BUILD_MANIFEST_URL in the hosting environment.</p>
     </div>
   `;
 });

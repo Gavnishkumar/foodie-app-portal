@@ -24,8 +24,14 @@ export async function onRequestPost({ request, env }) {
       if (image.size > MAX_IMAGE_SIZE) return json({ error: `${image.name} is larger than 4 MB.` }, 400);
     }
 
+    const supportEmail = env.SUPPORT_EMAIL || DEFAULT_SUPPORT_EMAIL;
+
     if (!env.RESEND_API_KEY) {
-      return json({ error: "Contact email is not configured. Add RESEND_API_KEY in Cloudflare Pages settings." }, 500);
+      return json({
+        error: "Hosted email is not configured yet.",
+        fallback: true,
+        supportEmail
+      }, 503);
     }
 
     const attachments = await Promise.all(images.map(async (image) => ({
@@ -33,7 +39,6 @@ export async function onRequestPost({ request, env }) {
       content: arrayBufferToBase64(await image.arrayBuffer())
     })));
 
-    const supportEmail = env.SUPPORT_EMAIL || DEFAULT_SUPPORT_EMAIL;
     const fromEmail = env.CONTACT_FROM_EMAIL || "Foodie Support <onboarding@resend.dev>";
     const payload = {
       from: fromEmail,
@@ -55,8 +60,11 @@ export async function onRequestPost({ request, env }) {
     });
 
     if (!response.ok) {
-      const details = await response.text();
-      return json({ error: `Email provider rejected the request. ${details}` }, 502);
+      return json({
+        error: "Email provider rejected the request.",
+        fallback: true,
+        supportEmail
+      }, 502);
     }
 
     return json({ ok: true }, 200);
@@ -104,6 +112,7 @@ function json(body, status) {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type"
     }
